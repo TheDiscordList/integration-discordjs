@@ -143,7 +143,8 @@ attached is logged with `console.warn` — Node kills a process on an unhandled
 `'error'`.
 
 An explicit `postX()` also re-arms a publisher that disabled itself, so you can
-retry after fixing a token or a listing id without restarting.
+retry after fixing a listing (`404`, `409`) without restarting. The token is read
+once: after a `401`, `stop()` the poster and call `autopost()` with the new one.
 
 `stop()` clears every timer and detaches every listener; `client.destroy()` does
 the same.
@@ -269,8 +270,13 @@ heartbeat's internal stats forward.
   across all five attempts of one delivery:
 
   ```ts
-  if (await redis.set(ctx.delivery, 1, 'EX', 86400, 'NX') === null) return;
+  if (await redis.exists(ctx.delivery)) return;
+  await handle(event);
+  await redis.set(ctx.delivery, 1, 'EX', 86400);
   ```
+
+  Mark it after the work, not before: a handler that throws answers `500`, and
+  the retry has to get through.
 
   There is no in-process cache in this package on purpose — it would be wrong
   under exactly the clustered topologies the package exists to serve. A manual
