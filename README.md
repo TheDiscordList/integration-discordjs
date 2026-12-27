@@ -325,6 +325,12 @@ Releases run through changesets and npm trusted publishing (OIDC) — there is n
    repository and `release.yml`. `repository.url` in `package.json` must match
    exactly.
 
+Merging the "Version Packages" pull request stages the version on npm and tags
+it `v<version>`; a push whose version already has its tag publishes nothing. A
+staged version is not installable until a maintainer approves it with 2FA:
+`npm stage list` shows its id for `npm stage approve <stage-id>`. To stage a
+rejected version again, delete its tag first.
+
 ## License
 
 MIT
