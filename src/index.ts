@@ -161,7 +161,7 @@ export class Autoposter extends EventEmitter<AutoposterEvents> {
       topology,
       botId,
       emit: this.emitter,
-      onAuthFailure: () => this.stopPublishers(),
+      onAuthFailure: () => this.stopPublishers('unauthorized'),
     };
     this.deps = deps;
 
@@ -247,10 +247,10 @@ export class Autoposter extends EventEmitter<AutoposterEvents> {
     this.commands?.start();
   }
 
-  private stopPublishers(): void {
-    this.stats?.stop();
-    this.heartbeat?.stop();
-    this.commands?.stop();
+  private stopPublishers(reason?: string): void {
+    this.stats?.stop(reason);
+    this.heartbeat?.stop(reason);
+    this.commands?.stop(reason);
   }
 
   postStats(): Promise<PostResult> {

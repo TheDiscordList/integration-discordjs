@@ -89,7 +89,8 @@ abstract class Publisher {
 
   abstract start(): void;
 
-  stop(): void {
+  stop(reason?: string): void {
+    this.disabledReason ??= reason;
     this.running.abort();
     this.clear();
   }

@@ -255,6 +255,20 @@ describe('autopost', () => {
   });
 
   // A beat sent after this would put the stale `ready` snapshot on the status page.
+  it('beats on schedule after a manual heartbeat when a 401 on stats had stopped every publisher', async () => {
+    const fetchMock = vi.fn(async (url: string) => new Response('{}', { status: url.endsWith('/stats') ? 401 : 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const poster = autopost(start(fakeClient({ isReady: () => true })), 'tok');
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(vi.getTimerCount()).toBe(0);
+
+    fetchMock.mockClear();
+    await poster.postHeartbeat();
+    await vi.advanceTimersByTimeAsync(36_000);
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+    poster.stop();
+  });
+
   it('ends a retry wait when stop() lands during it, and sends nothing more', async () => {
     const fetchMock = stubFetch();
     const poster = autopost(start(fakeClient()), 'tok', { botId: '1' });
