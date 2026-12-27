@@ -185,6 +185,15 @@ describe('autopost', () => {
     poster.stop();
   });
 
+  it('falls back to console.warn when nothing is listening for a disable', async () => {
+    stubFetch(404);
+    const poster = autopost(start(fakeClient({ isReady: () => true })), 'tok');
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('heartbeat disabled: not-found (404)'));
+    poster.stop();
+  });
+
   it('routes errors to a listener when one is attached', async () => {
     stubFetch(500, { message: '' });
     const poster = autopost(start(fakeClient({ isReady: () => true })), 'tok');

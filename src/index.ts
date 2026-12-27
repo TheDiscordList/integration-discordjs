@@ -114,7 +114,11 @@ export class Autoposter extends EventEmitter<AutoposterEvents> {
   readonly emitter: PublisherEmitter = {
     posted: (payload) => this.guarded(() => this.emit('posted', payload)),
     error: (error) => this.guarded(() => this.safeEmitError(error)),
-    disabled: (payload) => this.guarded(() => this.emit('disabled', payload)),
+    disabled: (payload) => this.guarded(() => {
+      if (!this.emit('disabled', payload)) {
+        console.warn(`${LOG_PREFIX} ${payload.type} disabled: ${payload.reason} (${payload.status ?? 'no status'}).`);
+      }
+    }),
   };
 
   /** A listener runs inside a publisher, so one that throws would end its loop. */

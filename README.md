@@ -138,9 +138,9 @@ poster.stop();
 ```
 
 Nothing in this package throws at your process. Timer callbacks are wrapped,
-`postX()` always resolves, and an `error` event with no listener attached is
-logged with `console.warn` rather than emitted — Node kills a process on an
-unhandled `'error'`.
+`postX()` always resolves, and an `error` or `disabled` event with no listener
+attached is logged with `console.warn` — Node kills a process on an unhandled
+`'error'`.
 
 An explicit `postX()` also re-arms a publisher that disabled itself, so you can
 retry after fixing a token or a listing id without restarting.
