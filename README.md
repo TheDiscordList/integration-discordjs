@@ -65,8 +65,8 @@ takes down a deploy. A token pasted with surrounding whitespace or a leading
 
 ## Sharding
 
-No configuration. Detection is a pure function of your environment plus the
-client, and every layout is covered:
+No configuration for a layout this package can recognise. Detection is a pure
+function of your environment plus the client:
 
 | Topology | `server_count` comes from | Stats posted by | Heartbeats |
 | --- | --- | --- | --- |
@@ -76,12 +76,14 @@ client, and every layout is covered:
 | discord-hybrid-sharding | `cluster.broadcastEval` sum | cluster 0 | every cluster, for itself |
 | indomitable | `client.shard.broadcastEval` sum | cluster 0 | every cluster, for itself |
 | something else | your `getServerCount()` | cluster 0 | every cluster, for itself |
+| shards split over processes by hand | your `getServerCount()` | the process running shard 0 | none until you pass `cluster` |
 
 Every process heartbeats for **itself** on purpose. A manager reporting "all
 fine" for a cluster whose host has died is exactly the failure the status page
 exists to catch.
 
-For a cluster library this package cannot recognise, name the topology yourself:
+For a cluster library this package cannot recognise, or processes that each get
+their own `shards` list, name the topology yourself:
 
 ```ts
 autopost(client, process.env.TDL_TOKEN, {

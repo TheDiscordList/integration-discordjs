@@ -180,6 +180,15 @@ export class Autoposter extends EventEmitter<AutoposterEvents> {
       );
     }
 
+    if (this.stats && topology.isStatsPublisher && topology.kind === 'custom' && topology.clusterCount !== 1
+      && !options.getServerCount && !structural.shard && !structural.cluster) {
+      this.warnOnce(
+        'server-count',
+        'This process does not run every shard, so its guild cache is not the bot-wide total and no stats are '
+        + 'posted. Pass options.getServerCount to enable them.',
+      );
+    }
+
     this.wire(client, topology);
   }
 

@@ -57,6 +57,7 @@ export interface ClientLike {
       filter(fn: (guild: { shardId: number }) => boolean): { size: number };
     };
   };
+  options?: { shards?: unknown; shardCount?: number };
   shard?: { ids: number[]; count: number; broadcastEval?: unknown } | null;
   cluster?: { id?: number; count?: number; broadcastEval?: unknown } | null;
 }
@@ -112,7 +113,9 @@ export function detectTopology(
   override?: { id: number; count: number },
   env: NodeJS.ProcessEnv = process.env,
 ): Topology {
-  const localShards = client.ws.shards.size || 1;
+  const declared = client.options?.shards;
+  const localShards = client.ws.shards.size || (Array.isArray(declared) ? declared.length : 1);
+  const totalShards = Math.max(client.options?.shardCount ?? 0, localShards);
 
   if (override) {
     return {
@@ -120,7 +123,7 @@ export function detectTopology(
       clusterId: override.id,
       clusterCount: override.count,
       isStatsPublisher: override.id === 0,
-      shardCount: localShards,
+      shardCount: totalShards,
     };
   }
 
@@ -133,7 +136,7 @@ export function detectTopology(
       clusterId: id,
       clusterCount: client.cluster.count ?? positiveInt(env.CLUSTER_COUNT),
       isStatsPublisher: id === 0,
-      shardCount: positiveInt(env.TOTAL_SHARDS) ?? localShards,
+      shardCount: positiveInt(env.TOTAL_SHARDS) ?? totalShards,
     };
   }
 
@@ -144,7 +147,7 @@ export function detectTopology(
       clusterId: id,
       clusterCount: positiveInt(env.INDOMITABLE_CLUSTER_TOTAL),
       isStatsPublisher: id === 0,
-      shardCount: positiveInt(env.INDOMITABLE_SHARDS_TOTAL) ?? localShards,
+      shardCount: positiveInt(env.INDOMITABLE_SHARDS_TOTAL) ?? totalShards,
     };
   }
 
@@ -156,8 +159,13 @@ export function detectTopology(
       clusterId: id,
       clusterCount: count,
       isStatsPublisher: id === 0,
-      shardCount: count ?? localShards,
+      shardCount: count ?? totalShards,
     };
+  }
+
+  if (localShards < totalShards) {
+    const ids = client.ws.shards.size ? [...client.ws.shards.values()].map((shard) => shard.id) : declared as number[];
+    return { kind: 'custom', clusterId: 0, clusterCount: null, isStatsPublisher: ids.includes(0), shardCount: totalShards };
   }
 
   return {
@@ -213,7 +221,9 @@ export async function measureServerCount(
   // exactly what a bot list wants — and it does not drop during a Discord
   // outage, because GUILD_DELETE with `unavailable: true` only flips a flag.
   // So a local read needs no sanity backstop.
-  if (topology.kind === 'single' || topology.kind === 'internal') return client.guilds.cache.size;
+  if (topology.kind === 'single' || topology.kind === 'internal' || (topology.kind === 'custom' && topology.clusterCount === 1)) {
+    return client.guilds.cache.size;
+  }
 
   const bus = aggregationBus(client);
   if (!bus) return null;

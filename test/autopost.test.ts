@@ -163,6 +163,16 @@ describe('autopost', () => {
 
   // Node throws on an unhandled 'error' event. A transient 502 must never kill
   // the host process.
+  it('warns when no bot-wide server count can be measured', async () => {
+    const fetchMock = stubFetch();
+    const poster = autopost(start(fakeClient({ isReady: () => true })), 'tok', { cluster: { id: 0, count: 2 } });
+    await vi.advanceTimersByTimeAsync(6_000);
+
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('options.getServerCount'));
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/stats'))).toHaveLength(0);
+    poster.stop();
+  });
+
   it('falls back to console.warn when nothing is listening for errors', async () => {
     stubFetch(500, { message: '' });
     const poster = autopost(start(fakeClient({ isReady: () => true })), 'tok');
