@@ -11,6 +11,7 @@ import {
   STATS_DEBOUNCE_MS,
   STATS_FIRST_POST_DELAY_MS,
   STATS_INTERVAL_MS,
+  STATS_MIN_GAP_MS,
   STATS_REMEASURE_MS,
   StatsPublisher,
   type PublisherDeps,
@@ -153,6 +154,24 @@ describe('StatsPublisher', () => {
     await publisher.post();
     expect(await publisher.post()).toMatchObject({ skipped: 'min-gap' });
     expect(api.post).toHaveBeenCalledTimes(1);
+    publisher.stop();
+  });
+
+  it('posts a guild change that lands during a request a minute later, not an interval later', async () => {
+    const api = makeApi();
+    let count = 1;
+    const publisher = new StatsPublisher(makeDeps({ api }), { getServerCount: () => count });
+    api.post.mockImplementationOnce(async () => {
+      count = 2;
+      publisher.onGuildChange();
+      return OK;
+    });
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(STATS_FIRST_POST_DELAY_MS + STATS_MIN_GAP_MS);
+
+    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(api.post.mock.calls[1]![1]).toMatchObject({ server_count: 2 });
     publisher.stop();
   });
 

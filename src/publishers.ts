@@ -260,9 +260,9 @@ export class StatsPublisher extends Publisher {
   }
 
   private async publish(manual: boolean): Promise<PostResult> {
-    this.debounceCap = 0;
     if (!manual && this.disabledReason !== undefined) return { ok: false, status: null, skipped: 'disabled' };
     if (this.inFlight) return { ok: false, status: null, skipped: 'in-flight' };
+    this.debounceCap = 0;
 
     const now = performance.now();
     if (!manual && now < this.suspendedUntil) {
@@ -325,6 +325,8 @@ export class StatsPublisher extends Publisher {
       return result;
     } finally {
       this.inFlight = false;
+      // A guild change during the request measured too early, and its timer was replaced.
+      if (this.debounceCap !== 0) this.onGuildChange();
     }
   }
 }
