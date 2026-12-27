@@ -127,6 +127,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     try {
       response = await fetch(`${baseUrl}${path}`, {
         method: 'POST',
+        redirect: 'manual',
         headers: {
           authorization: `Bearer ${options.token}`,
           'content-type': 'application/json',

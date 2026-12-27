@@ -316,6 +316,12 @@ export function autopost(
     return poster;
   }
 
+  // fetch quotes an invalid header value in its error, which would put the token in the log.
+  if (/[^\x21-\x7e]/.test(cleaned)) {
+    poster.warnOnce('bad-token', 'The stats token contains a space, line break or non-ASCII character; auto-posting is disabled.');
+    return poster;
+  }
+
   const api = createApiClient({
     baseUrl: options.baseUrl ?? DEFAULT_BASE_URL,
     token: cleaned,

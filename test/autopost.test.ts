@@ -343,6 +343,17 @@ describe('autopost', () => {
     expect(await poster.postStats()).toMatchObject({ skipped: 'disabled' });
   });
 
+  // fetch quotes the header it rejects, so a broken token would end up in the log.
+  it('refuses a token that is not a valid header value, without logging it', async () => {
+    const fetchMock = stubFetch();
+    autopost(start(fakeClient({ isReady: () => true })), 'abc\nsecret');
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('secret'));
+  });
+
   it('starts the heartbeat before login when botId is supplied', async () => {
     const fetchMock = stubFetch();
     const poster = autopost(start(fakeClient()), 'tok', { botId: '42' });
