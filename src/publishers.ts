@@ -17,6 +17,7 @@ export const STATS_MIN_GAP_MS = 60_000;
 export const STATS_FORCE_AFTER_MS = 1_800_000;
 export const STATS_FIRST_POST_DELAY_MS = 5_000;
 export const STATS_REMEASURE_MS = 60_000;
+const MEASURE_TIMEOUT_MS = 30_000;
 
 export const HEARTBEAT_DEFAULT_INTERVAL_MS = 30_000;
 export const HEARTBEAT_MIN_INTERVAL_MS = 15_000;
@@ -279,7 +280,12 @@ export class StatsPublisher extends Publisher {
 
     this.inFlight = true;
     try {
-      const count = await measureServerCount(this.deps.client, this.deps.topology, this.getServerCount);
+      // A shard that dies mid-broadcastEval, or a callback whose store hangs, never settles.
+      let limit: ReturnType<typeof setTimeout> | undefined;
+      const count = await Promise.race([
+        measureServerCount(this.deps.client, this.deps.topology, this.getServerCount),
+        new Promise<null>((resolve) => { limit = setTimeout(resolve, MEASURE_TIMEOUT_MS, null); limit.unref?.(); }),
+      ]).finally(() => clearTimeout(limit));
       if (count === null) {
         this.schedule(STATS_REMEASURE_MS, () => this.tick());
         return {

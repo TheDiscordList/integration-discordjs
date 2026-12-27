@@ -11,6 +11,7 @@ import {
   STATS_DEBOUNCE_MS,
   STATS_FIRST_POST_DELAY_MS,
   STATS_INTERVAL_MS,
+  STATS_REMEASURE_MS,
   StatsPublisher,
   type PublisherDeps,
 } from '../src/publishers.js';
@@ -151,6 +152,18 @@ describe('StatsPublisher', () => {
 
     await publisher.post();
     expect(await publisher.post()).toMatchObject({ skipped: 'min-gap' });
+    expect(api.post).toHaveBeenCalledTimes(1);
+    publisher.stop();
+  });
+
+  it('gives a server count that never arrives 30 seconds, then measures again', async () => {
+    const api = makeApi();
+    const getServerCount = vi.fn<() => number | Promise<number>>().mockReturnValueOnce(new Promise(() => {})).mockReturnValue(5);
+    const publisher = new StatsPublisher(makeDeps({ api }), { getServerCount });
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(STATS_FIRST_POST_DELAY_MS + 30_000 + STATS_REMEASURE_MS);
+
     expect(api.post).toHaveBeenCalledTimes(1);
     publisher.stop();
   });
