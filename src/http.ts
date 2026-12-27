@@ -79,7 +79,7 @@ export function backoffMs(attempt: number, random: () => number = Math.random): 
  * Server-side precedence is 404 → 429 → 401 → 422 → 403/409 → 200. Gates fire
  * *after* validation, so plan state is only inferable from a clean payload.
  */
-function classify(status: number, body: unknown, retryAfterHeader: string | null): Outcome {
+function classify(status: number, body: unknown, headers: Headers): Outcome {
   if (status >= 200 && status < 300) return { kind: 'ok', status, body };
   if (status === 401) return { kind: 'auth', status: 401 };
   if (status === 403) return { kind: 'plan', status: 403 };
@@ -87,12 +87,11 @@ function classify(status: number, body: unknown, retryAfterHeader: string | null
   // never "bad token", so anti-enumeration holds. Do not report it as auth.
   if (status === 404 || status === 409) return { kind: 'config', status };
   if (status === 429) {
-    const seconds = Number(retryAfterHeader);
-    return {
-      kind: 'throttled',
-      status: 429,
-      retryAfterMs: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : RATE_LIMIT_DEFAULT_MS,
-    };
+    const retryAfterMs = Number(headers.get('retry-after')) * 1000;
+    // An absolute unix time, which a slow host clock would stretch, so it only stands in for Retry-After.
+    const untilReset = Number(headers.get('x-ratelimit-reset')) * 1000 - Date.now();
+    const wait = [retryAfterMs, untilReset].find((ms) => ms > 0) ?? RATE_LIMIT_DEFAULT_MS;
+    return { kind: 'throttled', status: 429, retryAfterMs: Math.min(wait, MAX_RATE_LIMIT_WAIT_MS) };
   }
   // Retrying the same request cannot turn any other 4xx into a success.
   if (status >= 400 && status < 500 && status !== 408 && status !== 425) return { kind: 'payload', status };
@@ -158,13 +157,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       parsed = text;
     }
 
-    const outcome = classify(response.status, parsed, response.headers.get('retry-after'));
+    const outcome = classify(response.status, parsed, response.headers);
     if (outcome.kind === 'throttled') {
-      // An absolute unix time, so it is read against the wall clock once.
-      const reset = Number(response.headers.get('x-ratelimit-reset'));
-      const untilReset = Number.isFinite(reset) && reset > 0 ? reset * 1000 - Date.now() : 0;
       suspendedUntil[priority] = performance.now()
-        + Math.min(Math.max(outcome.retryAfterMs, untilReset), MAX_RATE_LIMIT_WAIT_MS)
+        + outcome.retryAfterMs
         + Math.round(Math.random() * RATE_LIMIT_JITTER_MS);
     }
     return outcome;

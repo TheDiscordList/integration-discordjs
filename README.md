@@ -58,8 +58,8 @@ takes down a deploy. A token pasted with surrounding whitespace or a leading
 - **Requests** time out after 10s and get three attempts, backing off
   1s · 2ⁿ (capped at 30s, jittered to 50–100%) and never past the publisher's
   next run. Only network errors, `408`, `425`, `429` and `5xx` are retried. A
-  `429` waits out `Retry-After` or `X-RateLimit-Reset` — 60s when neither is
-  sent, never more than an hour. Every wait runs on a monotonic clock.
+  `429` waits out `Retry-After`, or `X-RateLimit-Reset` when that is missing —
+  60s when neither is sent, never more than an hour. Every wait runs on a monotonic clock.
 - **Webhooks:** a signature more than 300s from now is rejected. The handlers
   cap the body at 1 MiB and give `onEvent` 8s before answering `202`.
 
@@ -284,8 +284,8 @@ heartbeat's internal stats forward.
   derived per request, so a bot can gain it mid-run.
 - **Rate limits are shared.** The API counts stats and commands against one
   budget per bot (60/min; heartbeats have a limit of their own). A `429` on
-  either suspends stats and commands together for `Retry-After` (or until
-  `X-RateLimit-Reset`, at most an hour); heartbeats bypass it, and their own
+  either suspends stats and commands together for `Retry-After` (without
+  it until `X-RateLimit-Reset`, at most an hour); heartbeats bypass it, and their own
   `429` suspends nothing — a stale number beats a false "down" on your status
   page.
 - **`404` never means "bad token".** It means the id is unknown or belongs to a
