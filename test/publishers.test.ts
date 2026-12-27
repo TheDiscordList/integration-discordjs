@@ -324,6 +324,20 @@ describe('HeartbeatPublisher', () => {
     publisher.stop();
   });
 
+  it('beats on schedule again once a manual beat gets past a 403', async () => {
+    const api = makeApi();
+    api.post.mockResolvedValueOnce({ kind: 'plan', status: 403 });
+    const publisher = new HeartbeatPublisher(makeDeps({ api }));
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await publisher.post()).toMatchObject({ ok: true });
+
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(api.post).toHaveBeenCalledTimes(3);
+    publisher.stop();
+  });
+
   it('reschedules inside the 90s grace window after a 429', async () => {
     const api = makeApi({ kind: 'throttled', status: 429, retryAfterMs: 300_000 });
     const publisher = new HeartbeatPublisher(makeDeps({ api }));

@@ -152,6 +152,7 @@ abstract class Publisher {
   protected react(outcome: Outcome): PostResult {
     switch (outcome.kind) {
       case 'ok':
+        this.suspendedUntil = 0;
         this.deps.emit.posted({ type: this.kind, status: outcome.status });
         return { ok: true, status: outcome.status };
 
@@ -376,14 +377,14 @@ export class HeartbeatPublisher extends Publisher {
   }
 
   async post(): Promise<PostResult> {
-    const wasDisabled = this.disabledReason !== undefined;
+    const wasParked = this.disabledReason !== undefined || performance.now() < this.suspendedUntil;
     this.rearm();
     if (this.deps.topology.clusterCount === null) {
       return { ok: false, status: null, skipped: 'cluster-count-unknown' };
     }
     const result = await this.beat(true);
-    // A disable ended the loop, and a manual beat does not schedule the next one.
-    if (wasDisabled && this.disabledReason === undefined) this.scheduleNext();
+    // A disable ended the loop and a 403 put it off, and a manual beat does not schedule the next one.
+    if (wasParked && this.disabledReason === undefined) this.scheduleNext();
     return result;
   }
 
