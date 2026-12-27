@@ -232,9 +232,9 @@ export class StatsPublisher extends Publisher {
 
   constructor(deps: PublisherDeps, options: StatsOptions = {}) {
     super(deps);
-    this.interval = options.interval ?? STATS_INTERVAL_MS;
     this.debounce = options.debounce ?? STATS_DEBOUNCE_MS;
     this.minGap = Math.max(options.minGap || 0, STATS_MIN_GAP_MS);
+    this.interval = Math.max(options.interval || STATS_INTERVAL_MS, this.minGap);
     this.getServerCount = options.getServerCount;
   }
 
@@ -349,7 +349,7 @@ export class HeartbeatPublisher extends Publisher {
 
   constructor(deps: PublisherDeps, options: { interval?: number | undefined } = {}) {
     super(deps);
-    this.interval = clampInterval(options.interval ?? HEARTBEAT_DEFAULT_INTERVAL_MS);
+    this.interval = clampInterval(options.interval || HEARTBEAT_DEFAULT_INTERVAL_MS);
   }
 
   /** Starts on construction, not on ready: a booting bot must read "connecting", not dead. */

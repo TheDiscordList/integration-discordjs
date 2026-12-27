@@ -175,6 +175,17 @@ describe('StatsPublisher', () => {
     publisher.stop();
   });
 
+  it('never measures more often than the minimum gap, whatever the interval', async () => {
+    const getServerCount = vi.fn(() => 5);
+    const publisher = new StatsPublisher(makeDeps(), { interval: 300, getServerCount });
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(STATS_FIRST_POST_DELAY_MS + 2 * STATS_MIN_GAP_MS);
+
+    expect(getServerCount).toHaveBeenCalledTimes(3);
+    publisher.stop();
+  });
+
   it('gives a server count that never arrives 30 seconds, then measures again', async () => {
     const api = makeApi();
     const getServerCount = vi.fn<() => number | Promise<number>>().mockReturnValueOnce(new Promise(() => {})).mockReturnValue(5);
@@ -380,6 +391,17 @@ describe('HeartbeatPublisher', () => {
 
     publisher.start();
     await vi.advanceTimersByTimeAsync(14_000);
+
+    expect(api.post).toHaveBeenCalledTimes(1);
+    publisher.stop();
+  });
+
+  it('uses the default cadence when an unset environment variable makes it NaN', async () => {
+    const api = makeApi();
+    const publisher = new HeartbeatPublisher(makeDeps({ api }), { interval: Number.NaN });
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(29_000);
 
     expect(api.post).toHaveBeenCalledTimes(1);
     publisher.stop();
