@@ -239,6 +239,10 @@ type TdlWebhookEventName =
   | 'server.joined'   // server listings only — a bot listing never receives it
   | 'bot.added'
   | 'bot.stats_reported'
+  | 'post.published'        // a post went live, right away or at its scheduled time
+  | 'bot.incident_opened'   // bots on a plan with a status page only
+  | 'bot.incident_updated'
+  | 'bot.incident_resolved' // every event about one incident has the same data.incident_id
   | 'webhook.ping';
 ```
 
