@@ -70,6 +70,20 @@ describe('createFetchWebhookHandler', () => {
     expect(res.status).toBe(400);
   });
 
+  it('stops reading an oversized body at the cap', async () => {
+    let pulled = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (++pulled > 64) controller.close();
+        else controller.enqueue(new Uint8Array(MAX_BODY_BYTES));
+      },
+    });
+    const request = new Request('https://example.test/tdl', { method: 'POST', body, duplex: 'half' } as RequestInit);
+
+    expect((await createFetchWebhookHandler({ secret: SECRET, onEvent: vi.fn() })(request)).status).toBe(413);
+    expect(pulled).toBeLessThan(5);
+  });
+
   it('returns 405 for a non-POST request', async () => {
     const res = await createFetchWebhookHandler({ secret: SECRET, onEvent: vi.fn() })(
       new Request('https://example.test/tdl', { method: 'GET' }),
