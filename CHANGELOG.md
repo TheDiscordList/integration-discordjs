@@ -1,5 +1,11 @@
 # @thediscordlist/discord.js
 
+## 0.2.2
+
+### Patch Changes
+
+- e45b3e2: A process that runs only part of the bot's shards without a `ShardingManager` or cluster library no longer reports itself as the only cluster, which deleted its siblings' status rows and published a partial server count; it logs what to pass instead, and `shard_count` is the bot's total. With `cluster: { id: 0, count: 1 }` the server count comes from the local cache. A manual `postHeartbeat()` that gets past a `403` puts the heartbeat back on schedule instead of leaving it parked for up to 30 minutes, and a manual post restarts a loop that a `401` on another publisher ended. A server count that never arrives is given up after 30 seconds, a guild change during a stats request is posted a minute later instead of at the next interval, and a `NaN` or too short interval no longer spins. A `429` waits for `Retry-After` and reads `X-RateLimit-Reset` only without it, so a slow host clock cannot stretch the wait. Redirects are no longer followed, and a token with a space or line break in it is refused instead of ending up in an error message. A `disabled` event without a listener is logged. `createFetchWebhookHandler` stops reading a body at the 1 MiB cap. Adds the `post.published`, `bot.incident_opened`, `bot.incident_updated` and `bot.incident_resolved` webhook events.
+
 ## 0.2.1
 
 ### Patch Changes
