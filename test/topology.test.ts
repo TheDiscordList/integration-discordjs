@@ -118,6 +118,25 @@ describe('detectTopology', () => {
     });
   });
 
+  it('never claims to be the only cluster when this process runs part of the shards', () => {
+    const shards = new Map([[2, { id: 2 }], [3, { id: 3 }]]);
+    expect(detectTopology(fakeClient({ ws: { shards }, options: { shardCount: 4 } }), undefined, {})).toEqual({
+      kind: 'custom',
+      clusterId: 0,
+      clusterCount: null,
+      isStatsPublisher: false,
+      shardCount: 4,
+    });
+    // Before login there are no shards yet, only the ones the client was built with.
+    const booting = fakeClient({ ws: { shards: new Map() }, options: { shards: [0, 1], shardCount: 4 } });
+    expect(detectTopology(booting, undefined, {})).toMatchObject({ clusterCount: null, isStatsPublisher: true });
+  });
+
+  it('reports the total shard count next to an explicit cluster', () => {
+    const client = fakeClient({ options: { shardCount: 4 } });
+    expect(detectTopology(client, { id: 0, count: 4 }, {})).toMatchObject({ clusterCount: 4, shardCount: 4 });
+  });
+
   it('detects ShardingManager and elects shard 0', () => {
     const client = fakeClient({ shard: { ids: [0], count: 4 } });
     expect(detectTopology(client, undefined, { SHARDING_MANAGER: 'true' })).toMatchObject({
@@ -208,6 +227,10 @@ describe('measureServerCount', () => {
 
   it('uses the local cache when unsharded', async () => {
     expect(await measureServerCount(fakeClient(), single, undefined)).toBe(2);
+  });
+
+  it('uses the local cache when an explicit cluster is the only one', async () => {
+    expect(await measureServerCount(fakeClient(), { ...single, kind: 'custom' }, undefined)).toBe(2);
   });
 
   it('prefers an explicit getServerCount', async () => {

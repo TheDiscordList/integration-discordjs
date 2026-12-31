@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { TdlWebhookError, verifyWebhook } from '../src/webhooks.js';
+import { TdlWebhookError, verifyWebhook, type TdlWebhookPayload } from '../src/webhooks.js';
 
 const SECRET = 'whsec_test';
 const NOW = 1_786_712_208_000; // fixed clock, ms
@@ -59,6 +59,18 @@ describe('verifyWebhook', () => {
     });
     const event = verifyWebhook(ready, sign(ready), SECRET, { now });
     expect(event.event === 'listing.bump_ready' && event.data.ready_at).toBe('2026-08-14T12:34:56+00:00');
+  });
+
+  it('narrows a post and an incident delivery', () => {
+    const deliver = (event: string, data: unknown): TdlWebhookPayload => {
+      const raw = JSON.stringify({ ...JSON.parse(body) as object, event, data });
+      return verifyWebhook(raw, sign(raw), SECRET, { now });
+    };
+    const post = deliver('post.published', { title: 'v2', tag: 'updates', user: null });
+    expect(post.event === 'post.published' && post.data.tag).toBe('updates');
+
+    const incident = deliver('bot.incident_resolved', { incident_id: 7, state: 'resolved', cluster_id: null });
+    expect(incident.event === 'bot.incident_resolved' && incident.data.incident_id).toBe(7);
   });
 
   // An empty HMAC key would verify any delivery signed with an empty key.

@@ -46,6 +46,24 @@ export interface TdlEnvelope<E extends string, D> {
   data: D;
 }
 
+export interface TdlWebhookIncident {
+  /** The same on every event about one incident. */
+  incident_id: number;
+  title: string;
+  /** The update that was just posted. */
+  message: string;
+  state: 'investigating' | 'identified' | 'monitoring' | 'resolved';
+  severity: 'down' | 'degraded' | 'none';
+  /** The cluster it covers, or null for the whole bot. */
+  cluster_id: number | null;
+  /** True when monitoring opened it, false when the team did. */
+  automatic: boolean;
+  started_at: TdlIsoDate;
+  resolved_at: TdlIsoDate | null;
+  /** The public status page, or null while it is switched off. */
+  status_url: string | null;
+}
+
 export type TdlWebhookPayload =
   | TdlEnvelope<'listing.bumped', {
     points: number;
@@ -74,6 +92,19 @@ export type TdlWebhookPayload =
     shard_count: number | null;
     reported_at: TdlIsoDate;
   }>
+  | TdlEnvelope<'post.published', {
+    title: string;
+    /** The start of the post as plain text. */
+    excerpt: string;
+    emoji: string;
+    tag: string;
+    url: string;
+    published_at: TdlIsoDate;
+    user: TdlWebhookUser | null;
+  }>
+  | TdlEnvelope<'bot.incident_opened', TdlWebhookIncident>
+  | TdlEnvelope<'bot.incident_updated', TdlWebhookIncident>
+  | TdlEnvelope<'bot.incident_resolved', TdlWebhookIncident>
   | TdlEnvelope<'webhook.ping', { message: string }>;
 
 export type TdlWebhookEventName = TdlWebhookPayload['event'];
@@ -267,8 +298,15 @@ export function createFetchWebhookHandler(
   return async (request) => {
     if (request.method !== 'POST') return new Response(null, { status: 405 });
 
-    const raw = await request.text();
-    if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) return new Response(null, { status: 413 });
+    let size = 0;
+    const chunks: Uint8Array[] = [];
+    // Leaving the loop cancels the stream, so an oversized body is never read to its end.
+    for await (const chunk of request.body ?? []) {
+      size += chunk.byteLength;
+      if (size > MAX_BODY_BYTES) return new Response(null, { status: 413 });
+      chunks.push(chunk);
+    }
+    const raw = Buffer.concat(chunks);
 
     let event: TdlWebhookPayload;
     try {

@@ -114,7 +114,11 @@ export class Autoposter extends EventEmitter<AutoposterEvents> {
   readonly emitter: PublisherEmitter = {
     posted: (payload) => this.guarded(() => this.emit('posted', payload)),
     error: (error) => this.guarded(() => this.safeEmitError(error)),
-    disabled: (payload) => this.guarded(() => this.emit('disabled', payload)),
+    disabled: (payload) => this.guarded(() => {
+      if (!this.emit('disabled', payload)) {
+        console.warn(`${LOG_PREFIX} ${payload.type} disabled: ${payload.reason} (${payload.status ?? 'no status'}).`);
+      }
+    }),
   };
 
   /** A listener runs inside a publisher, so one that throws would end its loop. */
@@ -157,7 +161,7 @@ export class Autoposter extends EventEmitter<AutoposterEvents> {
       topology,
       botId,
       emit: this.emitter,
-      onAuthFailure: () => this.stopPublishers(),
+      onAuthFailure: () => this.stopPublishers('unauthorized'),
     };
     this.deps = deps;
 
@@ -177,6 +181,15 @@ export class Autoposter extends EventEmitter<AutoposterEvents> {
         deps,
         client.rest as unknown as RestLike,
         { postEmpty: options.commands?.postEmpty },
+      );
+    }
+
+    if (this.stats && topology.isStatsPublisher && topology.kind === 'custom' && topology.clusterCount !== 1
+      && !options.getServerCount && !structural.shard && !structural.cluster) {
+      this.warnOnce(
+        'server-count',
+        'This process does not run every shard, so its guild cache is not the bot-wide total and no stats are '
+        + 'posted. Pass options.getServerCount to enable them.',
       );
     }
 
@@ -234,10 +247,10 @@ export class Autoposter extends EventEmitter<AutoposterEvents> {
     this.commands?.start();
   }
 
-  private stopPublishers(): void {
-    this.stats?.stop();
-    this.heartbeat?.stop();
-    this.commands?.stop();
+  private stopPublishers(reason?: string): void {
+    this.stats?.stop(reason);
+    this.heartbeat?.stop(reason);
+    this.commands?.stop(reason);
   }
 
   postStats(): Promise<PostResult> {
@@ -300,6 +313,12 @@ export function autopost(
   const cleaned = token?.trim().replace(/^bearer\s+/i, '');
   if (!cleaned) {
     poster.warnOnce('no-token', 'No stats token supplied; auto-posting is disabled.');
+    return poster;
+  }
+
+  // fetch quotes an invalid header value in its error, which would put the token in the log.
+  if (/[^\x21-\x7e]/.test(cleaned)) {
+    poster.warnOnce('bad-token', 'The stats token contains a space, line break or non-ASCII character; auto-posting is disabled.');
     return poster;
   }
 

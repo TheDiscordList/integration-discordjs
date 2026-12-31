@@ -58,15 +58,15 @@ takes down a deploy. A token pasted with surrounding whitespace or a leading
 - **Requests** time out after 10s and get three attempts, backing off
   1s · 2ⁿ (capped at 30s, jittered to 50–100%) and never past the publisher's
   next run. Only network errors, `408`, `425`, `429` and `5xx` are retried. A
-  `429` waits out `Retry-After` or `X-RateLimit-Reset` — 60s when neither is
-  sent, never more than an hour. Every wait runs on a monotonic clock.
+  `429` waits out `Retry-After`, or `X-RateLimit-Reset` when that is missing —
+  60s when neither is sent, never more than an hour. Every wait runs on a monotonic clock.
 - **Webhooks:** a signature more than 300s from now is rejected. The handlers
   cap the body at 1 MiB and give `onEvent` 8s before answering `202`.
 
 ## Sharding
 
-No configuration. Detection is a pure function of your environment plus the
-client, and every layout is covered:
+No configuration for a layout this package can recognise. Detection is a pure
+function of your environment plus the client:
 
 | Topology | `server_count` comes from | Stats posted by | Heartbeats |
 | --- | --- | --- | --- |
@@ -76,12 +76,14 @@ client, and every layout is covered:
 | discord-hybrid-sharding | `cluster.broadcastEval` sum | cluster 0 | every cluster, for itself |
 | indomitable | `client.shard.broadcastEval` sum | cluster 0 | every cluster, for itself |
 | something else | your `getServerCount()` | cluster 0 | every cluster, for itself |
+| shards split over processes by hand | your `getServerCount()` | the process running shard 0 | none until you pass `cluster` |
 
 Every process heartbeats for **itself** on purpose. A manager reporting "all
 fine" for a cluster whose host has died is exactly the failure the status page
 exists to catch.
 
-For a cluster library this package cannot recognise, name the topology yourself:
+For a cluster library this package cannot recognise, or processes that each get
+their own `shards` list, name the topology yourself:
 
 ```ts
 autopost(client, process.env.TDL_TOKEN, {
@@ -136,12 +138,13 @@ poster.stop();
 ```
 
 Nothing in this package throws at your process. Timer callbacks are wrapped,
-`postX()` always resolves, and an `error` event with no listener attached is
-logged with `console.warn` rather than emitted — Node kills a process on an
-unhandled `'error'`.
+`postX()` always resolves, and an `error` or `disabled` event with no listener
+attached is logged with `console.warn` — Node kills a process on an unhandled
+`'error'`.
 
 An explicit `postX()` also re-arms a publisher that disabled itself, so you can
-retry after fixing a token or a listing id without restarting.
+retry after fixing a listing (`404`, `409`) without restarting. The token is read
+once: after a `401`, `stop()` the poster and call `autopost()` with the new one.
 
 `stop()` clears every timer and detaches every listener; `client.destroy()` does
 the same.
@@ -237,6 +240,10 @@ type TdlWebhookEventName =
   | 'server.joined'   // server listings only — a bot listing never receives it
   | 'bot.added'
   | 'bot.stats_reported'
+  | 'post.published'        // a post went live, right away or at its scheduled time
+  | 'bot.incident_opened'   // bots on a plan with a status page only
+  | 'bot.incident_updated'
+  | 'bot.incident_resolved' // every event about one incident has the same data.incident_id
   | 'webhook.ping';
 ```
 
@@ -263,8 +270,13 @@ heartbeat's internal stats forward.
   across all five attempts of one delivery:
 
   ```ts
-  if (await redis.set(ctx.delivery, 1, 'EX', 86400, 'NX') === null) return;
+  if (await redis.exists(ctx.delivery)) return;
+  await handle(event);
+  await redis.set(ctx.delivery, 1, 'EX', 86400);
   ```
+
+  Mark it after the work, not before: a handler that throws answers `500`, and
+  the retry has to get through.
 
   There is no in-process cache in this package on purpose — it would be wrong
   under exactly the clustered topologies the package exists to serve. A manual
@@ -282,8 +294,8 @@ heartbeat's internal stats forward.
   derived per request, so a bot can gain it mid-run.
 - **Rate limits are shared.** The API counts stats and commands against one
   budget per bot (60/min; heartbeats have a limit of their own). A `429` on
-  either suspends stats and commands together for `Retry-After` (or until
-  `X-RateLimit-Reset`, at most an hour); heartbeats bypass it, and their own
+  either suspends stats and commands together for `Retry-After` (without
+  it until `X-RateLimit-Reset`, at most an hour); heartbeats bypass it, and their own
   `429` suspends nothing — a stale number beats a false "down" on your status
   page.
 - **`404` never means "bad token".** It means the id is unknown or belongs to a
@@ -318,6 +330,12 @@ Releases run through changesets and npm trusted publishing (OIDC) — there is n
 3. On the package's **access** page, register the trusted publisher naming this
    repository and `release.yml`. `repository.url` in `package.json` must match
    exactly.
+
+Merging the "Version Packages" pull request stages the version on npm and tags
+it `v<version>`; a push whose version already has its tag publishes nothing. A
+staged version is not installable until a maintainer approves it with 2FA:
+`npm stage list` shows its id for `npm stage approve <stage-id>`. To stage a
+rejected version again, delete its tag first.
 
 ## License
 

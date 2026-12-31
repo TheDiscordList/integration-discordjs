@@ -59,6 +59,13 @@ describe('createApiClient', () => {
   });
 
   // `https://…/api/` + `/bots/…` is a 404, which disables the publisher.
+  // Following a 302 turns the POST into a GET whose 200 would count as a success.
+  it('does not follow a redirect', async () => {
+    const fn = mockFetch(json(302, null, { location: 'https://elsewhere.example/' }));
+    expect((await createApiClient(OPTS).post('/x', {}, 'normal', 1)).kind).toBe('transient');
+    expect(fn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ redirect: 'manual' }));
+  });
+
   it('trims trailing slashes from the base URL', async () => {
     const fetchMock = mockFetch(json(200, {}));
     await createApiClient({ ...OPTS, baseUrl: 'https://thediscordlist.com/api//' }).post('/bots/1/stats', {}, 'normal');
@@ -199,9 +206,19 @@ describe('retries', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('honours an X-RateLimit-Reset later than Retry-After', async () => {
+  it('takes Retry-After over an X-RateLimit-Reset that a slow host clock puts far away', async () => {
+    const reset = String(Math.floor(Date.now() / 1000) + 1_800);
+    mockFetch(json(429, {}, { 'retry-after': '10', 'x-ratelimit-reset': reset }));
+    const client = createApiClient(OPTS);
+
+    await client.post('/x', {}, 'normal', 1);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect((await client.post('/x', {}, 'normal')).kind).toBe('ok');
+  });
+
+  it('honours X-RateLimit-Reset when Retry-After is missing', async () => {
     const reset = String(Math.floor(Date.now() / 1000) + 120);
-    mockFetch(json(429, {}, { 'retry-after': '1', 'x-ratelimit-reset': reset }));
+    mockFetch(json(429, {}, { 'x-ratelimit-reset': reset }));
     const client = createApiClient(OPTS);
 
     await client.post('/x', {}, 'normal', 1);

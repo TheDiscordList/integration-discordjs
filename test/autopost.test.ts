@@ -163,6 +163,16 @@ describe('autopost', () => {
 
   // Node throws on an unhandled 'error' event. A transient 502 must never kill
   // the host process.
+  it('warns when no bot-wide server count can be measured', async () => {
+    const fetchMock = stubFetch();
+    const poster = autopost(start(fakeClient({ isReady: () => true })), 'tok', { cluster: { id: 0, count: 2 } });
+    await vi.advanceTimersByTimeAsync(6_000);
+
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('options.getServerCount'));
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/stats'))).toHaveLength(0);
+    poster.stop();
+  });
+
   it('falls back to console.warn when nothing is listening for errors', async () => {
     stubFetch(500, { message: '' });
     const poster = autopost(start(fakeClient({ isReady: () => true })), 'tok');
@@ -172,6 +182,15 @@ describe('autopost', () => {
 
     expect(await pending).toMatchObject({ ok: false, status: 500 });
     expect(console.warn).toHaveBeenCalled();
+    poster.stop();
+  });
+
+  it('falls back to console.warn when nothing is listening for a disable', async () => {
+    stubFetch(404);
+    const poster = autopost(start(fakeClient({ isReady: () => true })), 'tok');
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('heartbeat disabled: not-found (404)'));
     poster.stop();
   });
 
@@ -236,6 +255,20 @@ describe('autopost', () => {
   });
 
   // A beat sent after this would put the stale `ready` snapshot on the status page.
+  it('beats on schedule after a manual heartbeat when a 401 on stats had stopped every publisher', async () => {
+    const fetchMock = vi.fn(async (url: string) => new Response('{}', { status: url.endsWith('/stats') ? 401 : 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const poster = autopost(start(fakeClient({ isReady: () => true })), 'tok');
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(vi.getTimerCount()).toBe(0);
+
+    fetchMock.mockClear();
+    await poster.postHeartbeat();
+    await vi.advanceTimersByTimeAsync(36_000);
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+    poster.stop();
+  });
+
   it('ends a retry wait when stop() lands during it, and sends nothing more', async () => {
     const fetchMock = stubFetch();
     const poster = autopost(start(fakeClient()), 'tok', { botId: '1' });
@@ -308,6 +341,17 @@ describe('autopost', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await poster.postStats()).toMatchObject({ skipped: 'disabled' });
+  });
+
+  // fetch quotes the header it rejects, so a broken token would end up in the log.
+  it('refuses a token that is not a valid header value, without logging it', async () => {
+    const fetchMock = stubFetch();
+    autopost(start(fakeClient({ isReady: () => true })), 'abc\nsecret');
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('secret'));
   });
 
   it('starts the heartbeat before login when botId is supplied', async () => {

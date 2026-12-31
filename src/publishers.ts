@@ -17,6 +17,7 @@ export const STATS_MIN_GAP_MS = 60_000;
 export const STATS_FORCE_AFTER_MS = 1_800_000;
 export const STATS_FIRST_POST_DELAY_MS = 5_000;
 export const STATS_REMEASURE_MS = 60_000;
+const MEASURE_TIMEOUT_MS = 30_000;
 
 export const HEARTBEAT_DEFAULT_INTERVAL_MS = 30_000;
 export const HEARTBEAT_MIN_INTERVAL_MS = 15_000;
@@ -88,7 +89,8 @@ abstract class Publisher {
 
   abstract start(): void;
 
-  stop(): void {
+  stop(reason?: string): void {
+    this.disabledReason ??= reason;
     this.running.abort();
     this.clear();
   }
@@ -150,6 +152,7 @@ abstract class Publisher {
   protected react(outcome: Outcome): PostResult {
     switch (outcome.kind) {
       case 'ok':
+        this.suspendedUntil = 0;
         this.deps.emit.posted({ type: this.kind, status: outcome.status });
         return { ok: true, status: outcome.status };
 
@@ -231,9 +234,9 @@ export class StatsPublisher extends Publisher {
 
   constructor(deps: PublisherDeps, options: StatsOptions = {}) {
     super(deps);
-    this.interval = options.interval ?? STATS_INTERVAL_MS;
     this.debounce = options.debounce ?? STATS_DEBOUNCE_MS;
     this.minGap = Math.max(options.minGap || 0, STATS_MIN_GAP_MS);
+    this.interval = Math.max(options.interval || STATS_INTERVAL_MS, this.minGap);
     this.getServerCount = options.getServerCount;
   }
 
@@ -259,9 +262,9 @@ export class StatsPublisher extends Publisher {
   }
 
   private async publish(manual: boolean): Promise<PostResult> {
-    this.debounceCap = 0;
     if (!manual && this.disabledReason !== undefined) return { ok: false, status: null, skipped: 'disabled' };
     if (this.inFlight) return { ok: false, status: null, skipped: 'in-flight' };
+    this.debounceCap = 0;
 
     const now = performance.now();
     if (!manual && now < this.suspendedUntil) {
@@ -279,7 +282,12 @@ export class StatsPublisher extends Publisher {
 
     this.inFlight = true;
     try {
-      const count = await measureServerCount(this.deps.client, this.deps.topology, this.getServerCount);
+      // A shard that dies mid-broadcastEval, or a callback whose store hangs, never settles.
+      let limit: ReturnType<typeof setTimeout> | undefined;
+      const count = await Promise.race([
+        measureServerCount(this.deps.client, this.deps.topology, this.getServerCount),
+        new Promise<null>((resolve) => { limit = setTimeout(resolve, MEASURE_TIMEOUT_MS, null); limit.unref?.(); }),
+      ]).finally(() => clearTimeout(limit));
       if (count === null) {
         this.schedule(STATS_REMEASURE_MS, () => this.tick());
         return {
@@ -319,6 +327,8 @@ export class StatsPublisher extends Publisher {
       return result;
     } finally {
       this.inFlight = false;
+      // A guild change during the request measured too early, and its timer was replaced.
+      if (this.debounceCap !== 0) this.onGuildChange();
     }
   }
 }
@@ -341,7 +351,7 @@ export class HeartbeatPublisher extends Publisher {
 
   constructor(deps: PublisherDeps, options: { interval?: number | undefined } = {}) {
     super(deps);
-    this.interval = clampInterval(options.interval ?? HEARTBEAT_DEFAULT_INTERVAL_MS);
+    this.interval = clampInterval(options.interval || HEARTBEAT_DEFAULT_INTERVAL_MS);
   }
 
   /** Starts on construction, not on ready: a booting bot must read "connecting", not dead. */
@@ -367,14 +377,14 @@ export class HeartbeatPublisher extends Publisher {
   }
 
   async post(): Promise<PostResult> {
-    const wasDisabled = this.disabledReason !== undefined;
+    const wasParked = this.disabledReason !== undefined || performance.now() < this.suspendedUntil;
     this.rearm();
     if (this.deps.topology.clusterCount === null) {
       return { ok: false, status: null, skipped: 'cluster-count-unknown' };
     }
     const result = await this.beat(true);
-    // A disable ended the loop, and a manual beat does not schedule the next one.
-    if (wasDisabled && this.disabledReason === undefined) this.scheduleNext();
+    // A disable ended the loop and a 403 put it off, and a manual beat does not schedule the next one.
+    if (wasParked && this.disabledReason === undefined) this.scheduleNext();
     return result;
   }
 

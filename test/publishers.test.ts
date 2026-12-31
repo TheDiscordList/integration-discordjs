@@ -11,6 +11,8 @@ import {
   STATS_DEBOUNCE_MS,
   STATS_FIRST_POST_DELAY_MS,
   STATS_INTERVAL_MS,
+  STATS_MIN_GAP_MS,
+  STATS_REMEASURE_MS,
   StatsPublisher,
   type PublisherDeps,
 } from '../src/publishers.js';
@@ -155,6 +157,47 @@ describe('StatsPublisher', () => {
     publisher.stop();
   });
 
+  it('posts a guild change that lands during a request a minute later, not an interval later', async () => {
+    const api = makeApi();
+    let count = 1;
+    const publisher = new StatsPublisher(makeDeps({ api }), { getServerCount: () => count });
+    api.post.mockImplementationOnce(async () => {
+      count = 2;
+      publisher.onGuildChange();
+      return OK;
+    });
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(STATS_FIRST_POST_DELAY_MS + STATS_MIN_GAP_MS);
+
+    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(api.post.mock.calls[1]![1]).toMatchObject({ server_count: 2 });
+    publisher.stop();
+  });
+
+  it('never measures more often than the minimum gap, whatever the interval', async () => {
+    const getServerCount = vi.fn(() => 5);
+    const publisher = new StatsPublisher(makeDeps(), { interval: 300, getServerCount });
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(STATS_FIRST_POST_DELAY_MS + 2 * STATS_MIN_GAP_MS);
+
+    expect(getServerCount).toHaveBeenCalledTimes(3);
+    publisher.stop();
+  });
+
+  it('gives a server count that never arrives 30 seconds, then measures again', async () => {
+    const api = makeApi();
+    const getServerCount = vi.fn<() => number | Promise<number>>().mockReturnValueOnce(new Promise(() => {})).mockReturnValue(5);
+    const publisher = new StatsPublisher(makeDeps({ api }), { getServerCount });
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(STATS_FIRST_POST_DELAY_MS + 30_000 + STATS_REMEASURE_MS);
+
+    expect(api.post).toHaveBeenCalledTimes(1);
+    publisher.stop();
+  });
+
   it('disables itself exactly once on a 401 and clears its timer', async () => {
     const api = makeApi({ kind: 'auth', status: 401 });
     const emit = makeEmit();
@@ -281,6 +324,20 @@ describe('HeartbeatPublisher', () => {
     publisher.stop();
   });
 
+  it('beats on schedule again once a manual beat gets past a 403', async () => {
+    const api = makeApi();
+    api.post.mockResolvedValueOnce({ kind: 'plan', status: 403 });
+    const publisher = new HeartbeatPublisher(makeDeps({ api }));
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await publisher.post()).toMatchObject({ ok: true });
+
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(api.post).toHaveBeenCalledTimes(3);
+    publisher.stop();
+  });
+
   it('reschedules inside the 90s grace window after a 429', async () => {
     const api = makeApi({ kind: 'throttled', status: 429, retryAfterMs: 300_000 });
     const publisher = new HeartbeatPublisher(makeDeps({ api }));
@@ -348,6 +405,17 @@ describe('HeartbeatPublisher', () => {
 
     publisher.start();
     await vi.advanceTimersByTimeAsync(14_000);
+
+    expect(api.post).toHaveBeenCalledTimes(1);
+    publisher.stop();
+  });
+
+  it('uses the default cadence when an unset environment variable makes it NaN', async () => {
+    const api = makeApi();
+    const publisher = new HeartbeatPublisher(makeDeps({ api }), { interval: Number.NaN });
+
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(29_000);
 
     expect(api.post).toHaveBeenCalledTimes(1);
     publisher.stop();
